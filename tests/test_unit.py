@@ -3166,6 +3166,156 @@ class TestTheEnvironmentIsReadInOnePlace:
         assert offenders == {}, f"read a CE_PERSONA_* setting outside config.py: {offenders}"
 
 
+class TestAnOmittedPreExistingIsRecordedAsFalse:
+    """codex sometimes leaves `pre_existing` out of every finding of an otherwise valid answer.
+
+    grok is held to the schema while it decodes; codex only reads it in the prompt, so its
+    answer can drop a required key. Refusing over the routing flag of findings that WERE
+    reported turned real FINDINGS verdicts into no verdict (five times in one day). The
+    gate records an absent `pre_existing` as false, the value that keeps a finding in the
+    primary list, and says so on stderr and in the provenance. Anything else still fails.
+    """
+
+    # The shape of the answers codex returned: every required key but `pre_existing`.
+    CODEX_ANSWER: ClassVar[dict[str, Any]] = {
+        "reviewer": "adversarial-reviewer",
+        "findings": [
+            {
+                "title": f"finding {n}",
+                "severity": "P2",
+                "file": "src/a.py",
+                "line": n,
+                "why_it_matters": "w",
+                "autofix_class": "manual",
+                "owner": "downstream-resolver",
+                "requires_verification": True,
+                "confidence": 75,
+                "evidence": [f"src/a.py:{n} -- x"],
+                "suggested_fix": "s",
+            }
+            for n in range(1, 5)
+        ],
+        "residual_risks": [],
+        "testing_gaps": [],
+    }
+
+    @staticmethod
+    def _schema() -> dict[str, Any]:
+        # Typed at every level as well, so the decide gate, which demands that, reads it too.
+        out: dict[str, Any] = json.loads(json.dumps(SCHEMA))
+        out["type"] = "object"
+        out["properties"]["findings"]["type"] = "array"
+        out["properties"]["findings"]["items"]["type"] = "object"
+        out["properties"]["findings"]["items"]["required"].append("pre_existing")
+        return out
+
+    def _gate(
+        self,
+        tmp: Path,
+        answer: dict[str, Any],
+        *,
+        key: str | None = "findings",
+        check: Any = validate.validate,
+    ) -> tuple[int, str, str]:
+        (tmp / "answer.txt").write_text(json.dumps(answer), encoding="utf-8")
+        (tmp / "schema.json").write_text(json.dumps(self._schema()), encoding="utf-8")
+        (tmp / "events.jsonl").write_text(CODEX_ONE_CALL, encoding="utf-8")
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = validate.gate(
+                answer_file=tmp / "answer.txt",
+                schema_path=tmp / "schema.json",
+                mode="object",
+                findings_out=tmp / "out.json",
+                provenance_out=tmp / "prov.json",
+                prov_pairs=[],
+                prov_files={},
+                evidence=validate.Evidence(
+                    events_file=tmp / "events.jsonl", mode="codex-items", duration_s=1.0
+                ),
+                label="ce-codex-persona",
+                key=key,
+                check=check,
+            )
+        return code, out.getvalue(), err.getvalue()
+
+    def test_an_answer_whose_findings_all_omit_it_is_reported(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self._gate(Path(tmp), self.CODEX_ANSWER)
+            written = json.loads((Path(tmp) / "out.json").read_text(encoding="utf-8"))
+            record = json.loads((Path(tmp) / "prov.json").read_text(encoding="utf-8"))
+        assert code == 0, err
+        assert out.startswith("ce-codex-persona: 4 findings (4 P2) -> "), out
+        assert [f["pre_existing"] for f in written["findings"]] == [False] * 4
+        assert record["defaulted"] == {"pre_existing": [1, 2, 3, 4]}
+        assert err == (
+            "ce-codex-persona: warning: 4 of 4 findings omitted pre_existing; recorded as false\n"
+        )
+
+    def test_only_the_findings_that_omit_it_are_filled(self):
+        answer = json.loads(json.dumps(self.CODEX_ANSWER))
+        answer["findings"][1]["pre_existing"] = True
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = self._gate(Path(tmp), answer)
+            written = json.loads((Path(tmp) / "out.json").read_text(encoding="utf-8"))
+            record = json.loads((Path(tmp) / "prov.json").read_text(encoding="utf-8"))
+        assert code == 0, err
+        assert [f["pre_existing"] for f in written["findings"]] == [False, True, False, False]
+        assert record["defaulted"] == {"pre_existing": [1, 3, 4]}
+        assert "3 of 4 findings omitted pre_existing" in err
+
+    def test_a_complete_answer_fills_nothing_and_warns_nothing(self):
+        answer = json.loads(json.dumps(self.CODEX_ANSWER))
+        for entry in answer["findings"]:
+            entry["pre_existing"] = False
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = self._gate(Path(tmp), answer)
+            record = json.loads((Path(tmp) / "prov.json").read_text(encoding="utf-8"))
+        assert (code, err) == (0, "")
+        assert record["defaulted"] == {}
+
+    def test_any_other_missing_required_key_still_fails(self):
+        answer = json.loads(json.dumps(self.CODEX_ANSWER))
+        del answer["findings"][2]["title"]
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out, err = self._gate(Path(tmp), answer)
+            assert not (Path(tmp) / "out.json").exists()
+        assert (code, out) == (1, "")
+        assert "finding 3 missing title" in err, err
+
+    def test_a_null_pre_existing_is_not_filled(self):
+        # Present but wrong is a malformed answer, not an omission.
+        answer = json.loads(json.dumps(self.CODEX_ANSWER))
+        answer["findings"][0]["pre_existing"] = None
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = self._gate(Path(tmp), answer)
+        assert code == 1
+        assert "pre_existing" in err, err
+
+    def test_a_schema_that_does_not_require_it_gets_nothing_supplied(self):
+        schema: dict[str, Any] = json.loads(json.dumps(SCHEMA))
+        found: dict[str, Any] = json.loads(json.dumps(self.CODEX_ANSWER))
+        assert validate.fill_pre_existing(found, schema) == []
+        assert all("pre_existing" not in f for f in found["findings"])
+
+    def test_a_schema_that_does_not_type_it_boolean_gets_nothing_supplied(self):
+        schema = self._schema()
+        schema["properties"]["findings"]["items"]["properties"]["pre_existing"] = {"type": "string"}
+        found: dict[str, Any] = json.loads(json.dumps(self.CODEX_ANSWER))
+        assert validate.fill_pre_existing(found, schema) == []
+        assert all("pre_existing" not in f for f in found["findings"])
+
+    def test_a_decide_answer_is_held_to_the_callers_schema_unfilled(self):
+        # A decision's schema is the caller's, and it may well be findings-shaped. Filling
+        # there would answer for the model in a contract this package does not own.
+        with tempfile.TemporaryDirectory() as tmp:
+            code, _, err = self._gate(
+                Path(tmp), self.CODEX_ANSWER, key=None, check=decide.check_answer
+            )
+        assert code == 1
+        assert "pre_existing" in err, err
+
+
 class TestGateReadsItsSchemaDefensively:
     """findings-schema.json belongs to the compound-engineering plugin, not to this package.
 
