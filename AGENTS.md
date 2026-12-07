@@ -59,9 +59,11 @@ for a refusal. Neither is a log stream, neither is consumed by a log aggregator,
 event output would make both worse for the only two consumers that exist: an agent reading
 one line, and a person reading one error.
 
-The review and validate commands have one non-refusal stderr line, and only on a run that
+The review and validate commands have two non-refusal stderr lines, each only on a run that
 exits `0`: `<command>: warning: requested <model>, served <ids or "not reported">`, when the
-provider served another model or grok named none. It is printed after the refusal checks,
+provider served another model or grok named none, and, from the review commands only,
+`<command>: warning: <n> of <total> findings omitted pre_existing; recorded as false`. Both are
+printed after the refusal checks,
 so a refused run still carries exactly its one reason, and it escapes every non-printable
 character in the ids it names so it stays one line. With stderr closed it is dropped
 rather than written to stdout. (`ce-persona-findings` already prints

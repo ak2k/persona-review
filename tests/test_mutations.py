@@ -2065,6 +2065,63 @@ MUTATIONS: list[Mutation] = [
         r"    if key is not None and key not in decoded:",
         "    if False:",
     ),
+    Mutation(
+        # The fix itself: codex answers whose findings all lack the routing flag were
+        # refused whole, turning a review that found things into no verdict.
+        "a finding that omits pre_existing refuses the whole answer again",
+        "persona_review/validate.py",
+        r'        filled = fill_pre_existing\(found, schema\) if key == "findings" else None',
+        "        filled = None",
+    ),
+    Mutation(
+        # A decision's schema is the caller's; filling there answers for the model.
+        "the pre_existing fill reaches a decision's answer",
+        "persona_review/validate.py",
+        r'        filled = fill_pre_existing\(found, schema\) if key == "findings" else None',
+        "        filled = fill_pre_existing(found, schema)",
+    ),
+    Mutation(
+        # Only an ABSENT key is filled: a model's own true must survive.
+        "the pre_existing fill overwrites a value the model gave",
+        "persona_review/validate.py",
+        r"        if isinstance\(entry, dict\) and DEFAULTED_FINDING_KEY not in entry:",
+        "        if isinstance(entry, dict):",
+    ),
+    Mutation(
+        # A null is a malformed answer, not an omission, and stays refused.
+        "the pre_existing fill also launders a null",
+        "persona_review/validate.py",
+        r"        if isinstance\(entry, dict\) and DEFAULTED_FINDING_KEY not in entry:",
+        "        if isinstance(entry, dict) and entry.get(DEFAULTED_FINDING_KEY) is None:",
+    ),
+    Mutation(
+        # A supplied value nobody can see is the model's answer as far as a reader knows.
+        "a filled pre_existing goes unrecorded in the provenance",
+        "persona_review/validate.py",
+        r"        defaulted=None if filled is None else \(\{DEFAULTED_FINDING_KEY: filled\} "
+        r"if filled else \{\}\),",
+        "        defaulted=None,",
+    ),
+    Mutation(
+        "a filled pre_existing goes unannounced on stderr",
+        "persona_review/validate.py",
+        r"^    if filled:$",
+        "    if False:",
+    ),
+    Mutation(
+        # The filler must ask the schema: a schema that stops requiring the key, or stops
+        # typing it boolean, gets no supplied value.
+        "the pre_existing fill ignores what the schema requires",
+        "persona_review/validate.py",
+        r"        and DEFAULTED_FINDING_KEY in required\n",
+        "        and True\n",
+    ),
+    Mutation(
+        "the pre_existing fill ignores the type the schema declares",
+        "persona_review/validate.py",
+        r'        and "boolean" in _type_names\(f"findings\.\{DEFAULTED_FINDING_KEY\}", spec\)\n',
+        "        and True\n",
+    ),
     # ----------------------------------------------------------------------------------
     # PROCESS TIER. cli.py and runner.py had no entries at all, because the unit suite
     # cannot reach them: both are driven through subprocesses by tests/test_process.py. That
@@ -2371,9 +2428,8 @@ MUTATIONS: list[Mutation] = [
     Mutation(
         "the gate does not record whether the served model matched",
         "persona_review/validate.py",
-        r"    write_provenance\(provenance_out, prov_pairs, prov_files, stats, prov_digests, "
-        r"match\)",
-        "    write_provenance(provenance_out, prov_pairs, prov_files, stats, prov_digests)",
+        r"        prov_digests,\n        match,\n",
+        "        prov_digests,\n",
         suite="process",
         selector="records_the_build_that_served_it",
     ),

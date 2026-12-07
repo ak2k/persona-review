@@ -620,6 +620,14 @@ line (a newline prints as `\n`), so it stays one line; the sidecar keeps the id 
 accepts a sibling such as `grok-4.7-mini`, and one matching id does not flag a run that also
 used another model. `served_models` lists every id, so a reader can see both.
 
+`defaulted` records values the gate supplied rather than the model, by key, as 1-based finding
+numbers: `{"pre_existing": [1, 3]}`, or `{}` when it supplied none. A review's findings that omit
+`pre_existing`, where the schema requires it as a boolean, get `false`, the value that keeps a
+finding in the primary list, and the run prints
+`ce-codex-persona: warning: 2 of 4 findings omitted pre_existing; recorded as false` on stderr.
+Every other missing key, and a `pre_existing` that is present but null or not a boolean, is still
+refused. Validate and decide sidecars carry no `defaulted` key.
+
 Older sidecars are read by the rule they were written under. One written before 0.3.3 carries no
 `local_tool_calls` and is refused when `tool_calls` is zero. One written by 0.3.3 or 0.3.4 carries
 no `local_tool_attempts`, and its `local_tool_calls` counted attempts, failed ones included: a
@@ -632,6 +640,14 @@ only comparable if they ran the same brief — and `base_ref=HEAD~1` names a dif
 day, so without the resolved SHAs a finding reading `f.py:42` cannot be tied to the code it was
 about. Reviewing a directory that is not a git repository is fine; the SHA fields record
 `unresolved:` rather than going missing.
+
+## Changes in 0.4.1
+
+- **A review whose findings omit `pre_existing` is reported, not refused.** codex reads the
+  findings schema only in its prompt and sometimes leaves that key out of every finding; the
+  gate used to exit `1` and discard the whole review. Each omitted value is now recorded as
+  `false`, named in the sidecar's new `defaulted` key and announced in one stderr warning
+  (see *Provenance*). Every other command, flag and exit status is unchanged.
 
 ## Changes in 0.4.0
 

@@ -386,6 +386,47 @@ def validate(found: Artifact, schema: JSONObject) -> int:
     return check_object(found, schema, "findings", demand_item_rules=True)
 
 
+# The one required finding key an omission of which is filled rather than refused. It routes
+# a finding the model DID report between the primary list and the pre-existing bucket, so
+# refusing over it discards real findings, and `false` keeps each one in the primary list.
+# codex is the provider that omits it: it reads the schema only in its prompt, while grok's
+# decoding is held to it.
+DEFAULTED_FINDING_KEY = "pre_existing"
+
+
+def fill_pre_existing(found: Artifact, schema: JSONObject) -> list[int]:
+    """Set an absent `pre_existing` to false, and return the 1-based numbers of the findings filled.
+
+    Only an ABSENT key, and only where the schema requires it as a boolean: a null or a
+    non-boolean is a malformed answer and stays for `validate` to refuse, as does every other
+    missing key. Anything this cannot read as findings is left untouched for the same reason.
+    """
+    entries = found.get("findings")
+    properties = schema.get("properties")
+    if not isinstance(entries, list) or not isinstance(properties, dict):
+        return []
+    entries_spec = properties.get("findings")
+    item = entries_spec.get("items") if isinstance(entries_spec, dict) else None
+    if not isinstance(item, dict):
+        return []
+    required = item.get("required")
+    item_properties = item.get("properties")
+    spec = item_properties.get(DEFAULTED_FINDING_KEY) if isinstance(item_properties, dict) else None
+    if not (
+        isinstance(required, list)
+        and DEFAULTED_FINDING_KEY in required
+        and isinstance(spec, dict)
+        and "boolean" in _type_names(f"findings.{DEFAULTED_FINDING_KEY}", spec)
+    ):
+        return []
+    filled: list[int] = []
+    for n, entry in enumerate(entries, 1):
+        if isinstance(entry, dict) and DEFAULTED_FINDING_KEY not in entry:
+            entry[DEFAULTED_FINDING_KEY] = False
+            filled.append(n)
+    return filled
+
+
 def from_object_file(text: str, key: str | None = "findings") -> Artifact:
     """The findings object from a file that is the final message and nothing else.
 
@@ -1204,6 +1245,8 @@ def write_provenance(
     stats: RunStats,
     digests: dict[str, str] | None = None,
     served_match: bool | None = None,
+    *,
+    defaulted: dict[str, list[int]] | None = None,
 ) -> None:
     """Record which brief and schema this run used, by content hash, and what it did.
 
@@ -1240,6 +1283,12 @@ def write_provenance(
     served = stats.served_models
     record["served_models"] = list(served) if served is not None else None
     record["served_model_match"] = served_match
+    # Which findings carry a value the gate supplied rather than the model, by key. Written
+    # for every review, empty when nothing was filled, so its absence means "not a review".
+    if defaulted is not None:
+        record["defaulted"] = {
+            name: list[JSONValue](numbers) for name, numbers in defaulted.items()
+        }
     path.write_text(json.dumps(record, indent=1, sort_keys=True), encoding="utf-8")
 
 
@@ -1420,6 +1469,9 @@ def gate(
         except (OSError, ValueError) as exc:
             fail(f"cannot read {noun} schema {schema_path}: {exc}")
         found = extract(mode, text, key)
+        # The review's answer only. A validation's verdicts and a decision's answer are held
+        # to their own schemas, and a decision's caller may well hand it a findings-shaped one.
+        filled = fill_pre_existing(found, schema) if key == "findings" else None
         count = check(found, schema)
     except GateError as exc:
         print(f"{label}: {exc}", file=sys.stderr)
@@ -1444,7 +1496,15 @@ def gate(
     # must never be the only thing on disk.
     findings_out.write_text(json.dumps(found, indent=1), encoding="utf-8")
     match = served_model_match(evidence.model, stats.served_models)
-    write_provenance(provenance_out, prov_pairs, prov_files, stats, prov_digests, match)
+    write_provenance(
+        provenance_out,
+        prov_pairs,
+        prov_files,
+        stats,
+        prov_digests,
+        match,
+        defaulted=None if filled is None else ({DEFAULTED_FINDING_KEY: filled} if filled else {}),
+    )
 
     # A reviewer with ZERO successful local tool calls has shown no read of the diff, so it
     # has no verdict to summarize: empty findings and a page of them are equally unfounded. A
@@ -1486,6 +1546,11 @@ def gate(
     warning = served_model_warning(label, evidence, stats, match)
     if warning is not None:
         _warn(warning)
+    if filled:
+        _warn(
+            f"{label}: warning: {len(filled)} of {count} {noun} omitted {DEFAULTED_FINDING_KEY}; "
+            "recorded as false"
+        )
 
     breakdown = summarize(found, count)
 
