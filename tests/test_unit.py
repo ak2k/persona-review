@@ -6536,12 +6536,14 @@ ARGV_GOLDEN: dict[str, list[str]] = {
     ],
     "codex review": [
         "codex", "exec", "-C", "/repo", "-s", "read-only", "-m", "m",
-        "-c", 'model_reasoning_effort="high"', "--ephemeral", "--color", "never", "--json",
+        "-c", 'model_reasoning_effort="high"', "-c", 'approval_policy="never"', "--ephemeral",
+        "--color", "never", "--json",
         "-o", "/run/last.json", "-",
     ],
     "codex decide": [
         "codex", "exec", "-C", "/empty", "-s", "read-only", "-m", "m",
-        "-c", 'model_reasoning_effort="high"', "--ephemeral", "--color", "never", "--json",
+        "-c", 'model_reasoning_effort="high"', "-c", 'approval_policy="never"', "--ephemeral",
+        "--color", "never", "--json",
         "--skip-git-repo-check", "-o", "/run/last.json", "-",
     ],
 }  # fmt: skip
