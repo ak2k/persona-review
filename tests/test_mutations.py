@@ -2334,6 +2334,12 @@ MUTATIONS: list[Mutation] = [
         "",
     ),
     Mutation(
+        "codex leaves the approval policy to ~/.codex/config.toml again",
+        "persona_review/providers.py",
+        r"""    argv \+= \["-c", 'approval_policy="never"'\]\n""",
+        "",
+    ),
+    Mutation(
         # `2.75` is not a build of `2.7`: without the dash the prefix rule matches siblings
         # that are other models.
         "the served-model match loses its dash boundary",

@@ -2570,6 +2570,14 @@ class TestProviders:
         assert "--output-schema" not in argv
         assert argv[-1] == "-"
 
+    def test_codex_never_asks_a_human_to_approve_a_command(self):
+        # `codex exec` refuses every approval request it raises, so a saved policy that asks
+        # a human turns the review's own read-only probes into refusals.
+        argv = providers.CODEX.argv(self._inv())
+        overrides = [argv[i + 1] for i, a in enumerate(argv) if a in ("-c", "--config")]
+        assert 'approval_policy="never"' in overrides
+        assert argv[argv.index("-s") + 1] == "read-only"
+
     @pytest.mark.parametrize("effort", [providers.CODEX.default_effort, "low"])
     def test_codex_always_passes_the_effort_it_was_given(self, effort: str):
         # Never left to ~/.codex/config.toml, so two machines run the same review.
@@ -6528,12 +6536,14 @@ ARGV_GOLDEN: dict[str, list[str]] = {
     ],
     "codex review": [
         "codex", "exec", "-C", "/repo", "-s", "read-only", "-m", "m",
-        "-c", 'model_reasoning_effort="high"', "--ephemeral", "--color", "never", "--json",
+        "-c", 'model_reasoning_effort="high"', "-c", 'approval_policy="never"', "--ephemeral",
+        "--color", "never", "--json",
         "-o", "/run/last.json", "-",
     ],
     "codex decide": [
         "codex", "exec", "-C", "/empty", "-s", "read-only", "-m", "m",
-        "-c", 'model_reasoning_effort="high"', "--ephemeral", "--color", "never", "--json",
+        "-c", 'model_reasoning_effort="high"', "-c", 'approval_policy="never"', "--ephemeral",
+        "--color", "never", "--json",
         "--skip-git-repo-check", "-o", "/run/last.json", "-",
     ],
 }  # fmt: skip

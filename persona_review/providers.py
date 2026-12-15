@@ -113,6 +113,10 @@ def _codex_argv(inv: Invocation) -> list[str]:
     # it afterwards.
     argv = ["codex", "exec", "-C", str(inv.repo), "-s", "read-only", "-m", inv.model]
     argv += ["-c", f'model_reasoning_effort="{inv.effort}"']
+    # `-s read-only` is the boundary. A saved policy that asks a human is answered with a
+    # refusal in `codex exec`, so a read-only probe that would have run is rejected instead.
+    # With "never", a command needing more than read-only fails inside the sandbox.
+    argv += ["-c", 'approval_policy="never"']
     argv += ["--ephemeral", "--color", "never", "--json"]
     if not inv.in_repository:
         argv.append("--skip-git-repo-check")
