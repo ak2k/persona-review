@@ -953,6 +953,30 @@ MUTATIONS: list[Mutation] = [
         '    parts.append("")',
     ),
     Mutation(
+        "the adversarial prompt names no properties to attack",
+        "persona_review/assets.py",
+        r"    return before \+ ATTACK_PROPERTIES \+ after",
+        "    return before + sentence + after",
+    ),
+    Mutation(
+        "a reworded adversarial brief is sent without the properties",
+        "persona_review/assets.py",
+        r'        return f"\{text\}\\n\\n\{ATTACK_PROPERTIES\}"',
+        "        return text",
+    ),
+    Mutation(
+        "the adversarial prompt asks for a green-while-red attack again",
+        "persona_review/assets.py",
+        r'"full green-while-red check"\)',
+        '"full green-while-red attack")',
+    ),
+    Mutation(
+        "every persona gets the adversarial properties",
+        "persona_review/assets.py",
+        r'    if persona == "adversarial-reviewer":',
+        "    if True:",
+    ),
+    Mutation(
         "tier 2 collapses into tier 1",
         "persona_review/findings.py",
         r"def render_detail\(n: int, finding: Finding\) -> str:"

@@ -31,6 +31,21 @@ _FINDINGS_CONTRACT = re.compile(r"findings[ .-]schema", re.IGNORECASE)
 BOUNDARY = "Return the findings object now."
 BOUNDARY_VERDICTS = "Return the verdicts object now."
 
+# The adversarial brief says to attack without saying what. The list replaces that sentence,
+# and closes with prose so that brief text following the sentence does not join a bullet.
+_ATTACK_SENTENCE = "You don't evaluate -- you attack."
+ATTACK_PROPERTIES = """\
+You attack these properties of the change. For each, look for a sequence of ordinary events \
+that makes it false:
+
+- Every property the review context states as an invariant. Take these first.
+- What the change says it does holds for every input and every order of events.
+- No state is lost or corrupted by a restart, a retry or a concurrent writer.
+- A failure is reported and never read as success.
+- Behavior the change does not mention stays as it was.
+
+Search hard: count a property as holding only after you have tried to make it false."""
+
 # The plugin's validator prompt, which it otherwise only ever injects at dispatch. Read from
 # the same references/ directory as the briefs, so a validation and the review it judges
 # cannot come from different plugin installs.
@@ -178,6 +193,19 @@ def rubric(assets: Path) -> str:
     )
 
 
+def _adversarial_brief(text: str) -> str:
+    """The adversarial brief with named properties to attack.
+
+    The brief belongs to the plugin and may be reworded, so without its sentence the list
+    goes after the brief rather than being left out.
+    """
+    text = text.replace("full green-while-red attack", "full green-while-red check")
+    before, sentence, after = text.partition(_ATTACK_SENTENCE)
+    if not sentence:
+        return f"{text}\n\n{ATTACK_PROPERTIES}"
+    return before + ATTACK_PROPERTIES + after
+
+
 def build_prompt(
     *,
     provider: Provider,
@@ -196,8 +224,11 @@ def build_prompt(
     review — and a model that found real defects can append the same example and have them
     silently replaced by an empty array.
     """
+    brief_text = brief.read_text(encoding="utf-8", errors="replace")
+    if persona == "adversarial-reviewer":
+        brief_text = _adversarial_brief(brief_text)
     parts = [
-        brief.read_text(encoding="utf-8", errors="replace"),
+        brief_text,
         "\n\n---\n\n",
         "This is an authorized review of the maintainer's own repository.\n",
         "You are reviewing a code change in the working-directory git repo,\n"

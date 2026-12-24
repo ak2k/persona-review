@@ -2529,6 +2529,52 @@ class TestAssets:
         assert "exactly one JSON object" in prompt
         assert prompt.rstrip().endswith(assets.BOUNDARY)
 
+    # The two phrases as the plugin's adversarial brief words them.
+    ATTACK_BRIEF = (
+        "# Reviewer\n\nYou think in sequences. You don't evaluate -- you attack.\n\n"
+        "## Depth\n\nA small diff still gets the full green-while-red attack.\n\n"
+        "Return findings matching the findings schema.\n"
+    )
+
+    def _prompt_for(self, persona: str, brief_text: str) -> str:
+        brief = self.assets / "personas" / f"{persona}.md"
+        brief.write_text(brief_text, encoding="utf-8")
+        return assets.build_prompt(
+            provider=providers.CODEX,
+            persona=persona,
+            brief=brief,
+            assets=self.assets,
+            schema_text=json.dumps(SCHEMA),
+            base="HEAD~1",
+            context="",
+        )
+
+    def test_the_adversarial_prompt_names_the_properties_to_attack(self):
+        prompt = self._prompt_for("adversarial-reviewer", self.ATTACK_BRIEF)
+        assert "you attack." not in prompt
+        assert "You think in sequences. You attack these properties of the change." in prompt
+        listed = [line for line in prompt.splitlines() if line.startswith("- ")]
+        assert "the review context states as an invariant" in listed[0]
+        assert len(listed) == 5
+        assert prompt.index(listed[-1]) < prompt.index("## Depth")
+
+    def test_the_adversarial_prompt_asks_for_a_green_while_red_check(self):
+        prompt = self._prompt_for("adversarial-reviewer", self.ATTACK_BRIEF)
+        assert "still gets the full green-while-red check." in prompt
+        assert "green-while-red attack" not in prompt
+
+    def test_an_adversarial_brief_worded_differently_still_gets_the_properties(self):
+        brief = "# Reviewer\n\nReworded.\n\nReturn findings matching the findings schema.\n"
+        prompt = self._prompt_for("adversarial-reviewer", brief)
+        assert prompt.startswith(brief)
+        assert prompt.count("You attack these properties of the change.") == 1
+        assert prompt.index("You attack these") < prompt.index("This is an authorized review")
+
+    def test_every_other_persona_is_sent_its_brief_unchanged(self):
+        prompt = self._prompt_for("security-reviewer", self.ATTACK_BRIEF)
+        assert prompt.startswith(self.ATTACK_BRIEF + "\n\n---\n\nThis is an authorized review")
+        assert "these properties of the change" not in prompt
+
     def test_the_plugin_rubric_replaces_the_fallback_when_present(self):
         (self.assets / "subagent-template.md").write_text(
             "**Schema conformance** — every finding carries file, line, evidence.\n"

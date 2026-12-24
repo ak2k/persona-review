@@ -641,6 +641,14 @@ day, so without the resolved SHAs a finding reading `f.py:42` cannot be tied to 
 about. Reviewing a directory that is not a git repository is fine; the SHA fields record
 `unresolved:` rather than going missing.
 
+## Changes in 0.4.2
+
+- **The `adversarial-reviewer` prompt names the properties to attack.** The brief's "You don't
+  evaluate -- you attack." is replaced by a short list: every invariant the `-c` context states,
+  then four general properties. A brief worded differently gets the same list after its text. "The
+  full green-while-red attack" now reads "check". Every other persona's brief is sent as the plugin
+  words it. `persona_sha256` still hashes the plugin's file, and `prompt_sha256` the text sent.
+
 ## Changes in 0.4.1
 
 - **A review whose findings omit `pre_existing` is reported, not refused.** codex reads the
